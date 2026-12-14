@@ -92,6 +92,8 @@ jobs:
 
       - name: VirusTotal taraması
         if: env.VT_API_KEY != ''
+        # Aynı dosya daha önce gönderildiyse VirusTotal 409 döner; rapor zaten vardır, akış durmasın.
+        continue-on-error: true
         uses: crazy-max/ghaction-virustotal@v4
         with:
           vt_api_key: ${{ secrets.VT_API_KEY }}
