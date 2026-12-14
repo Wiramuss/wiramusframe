@@ -96,7 +96,30 @@ jobs:
         with:
           vt_api_key: ${{ secrets.VT_API_KEY }}
           github_token: ${{ github.token }}
-          update_release_body: true
+          update_release_body: false
           request_rate: 4
           files: |
             release/*.exe
+
+      - name: VirusTotal bağlantılarını sürüm notuna yaz
+        if: env.VT_API_KEY != ''
+        shell: pwsh
+        run: |
+          $rows = Get-ChildItem release -Filter *.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "| ``$($_.Name)`` | [VirusTotal raporu](https://www.virustotal.com/gui/file/$h/detection) | ``$h`` |"
+          }
+          $section = @(
+            '<!-- vt-scan:start -->'
+            '### 🛡️ Virüs taraması / Virus scan'
+            ''
+            'Bu sürümün dosyaları GitHub Actions tarafından otomatik olarak VirusTotal''de tarandı. / Files in this release were scanned automatically on VirusTotal.'
+            ''
+            '| Dosya / File | Rapor / Report | SHA-256 |'
+            '|---|---|---|'
+          ) + $rows + '<!-- vt-scan:end -->'
+          $body = gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json body --jq .body
+          $body = [regex]::Replace(($body -join "`n"), '(?s)\s*<!-- vt-scan:start -->.*?<!-- vt-scan:end -->', '')
+          $new = $body.TrimEnd() + "`n`n" + ($section -join "`n") + "`n"
+          Set-Content -Path notes.md -Value $new -Encoding utf8NoBOM
+          gh release edit $env:TAG --repo $env:GITHUB_REPOSITORY --notes-file notes.md
