@@ -92,17 +92,18 @@ jobs:
 
       - name: VirusTotal taraması
         if: env.VT_API_KEY != ''
-        # Aynı dosya daha önce gönderildiyse VirusTotal 409 döner; rapor zaten vardır, akış durmasın.
-        continue-on-error: true
-        uses: crazy-max/ghaction-virustotal@v4
-        with:
-          vt_api_key: ${{ secrets.VT_API_KEY }}
-          github_token: ${{ github.token }}
-          update_release_body: false
-          request_rate: 4
-          files: |
-            release/*.exe
-
+        shell: pwsh
+        run: |
+          # Uploads the file unless VirusTotal already knows this exact hash (large-file upload URL, works for >32 MB).
+          $hdr = @{ 'x-apikey' = $env:VT_API_KEY }
+          foreach ($f in @(Get-ChildItem release -Filter *.exe | ForEach-Object FullName)) {
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            try { Invoke-RestMethod "https://www.virustotal.com/api/v3/files/$h" -Headers $hdr | Out-Null; Write-Host "$f already on VirusTotal ($h)"; continue } catch { }
+            $url = (Invoke-RestMethod 'https://www.virustotal.com/api/v3/files/upload_url' -Headers $hdr).data
+            curl.exe -s --fail -X POST $url -H "x-apikey: $env:VT_API_KEY" -F "file=@$f" | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "VirusTotal upload failed for $f" }
+            Write-Host "$f submitted to VirusTotal ($h)"
+          }
       - name: VirusTotal bağlantılarını sürüm notuna yaz
         if: env.VT_API_KEY != ''
         shell: pwsh
