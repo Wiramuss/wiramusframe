@@ -1,0 +1,39 @@
+name: Hata bildirimi / Bug report
+description: Bir şey çalışmıyor / Something is not working
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: "Ne oldu? / What happened?", description: "Ne olmasını bekliyordun?" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: "WiramusFrame sürümü", placeholder: "0.2.0" }
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes: { label: "Windows sürümü", placeholder: "Windows 11 23H2" }
+    validations: { required: true }
+  - type: input
+    id: gpu
+    attributes: { label: "Ekran kartı (GPU) ve sürücü", placeholder: "NVIDIA RTX 3060" }
+  - type: input
+    id: res
+    attributes: { label: "Ekran çözünürlüğü ve oyun arayüz ölçeği", placeholder: "2560x1440, %100" }
+  - type: dropdown
+    id: lang
+    attributes:
+      label: Oyun dili
+      options: [Türkçe, English, Diğer / Other]
+    validations: { required: true }
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Oyun görüntü modu
+      options: [Kenarlıksız tam ekran, Pencere, Tam ekran]
+  - type: textarea
+    id: log
+    attributes:
+      label: Günlük / Log
+      description: "`%APPDATA%\\WiramusFrame\\scan-debug.log` içeriği (varsa)"
+      render: text

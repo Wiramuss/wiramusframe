@@ -1,86 +1,102 @@
-# Her "v*" etiketinde: test et, Windows kurulumunu derle, iki antivirüsle tara,
-# SHA-256 üret ve hepsini GitHub Release'e yükle. Tarama raporları da sürüme eklenir.
+# Bir sürüm yayınlandığında (veya elle tetiklendiğinde):
+#  - Kurulum dosyasını derler (ya da mevcut sürüm dosyalarını indirir), SHA256SUMS.txt üretir,
+#  - dosyaları sürüme yükler (--clobber) ve VirusTotal'da tarar; bağlantıyı sürüm notuna ekler.
+# VirusTotal için depo sırrı VT_API_KEY gerekir; tanımlı değilse tarama adımı atlanır.
 name: release
 
 on:
-  push:
-    tags: ['v*']
-  pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Sürüm etiketi (ör. v0.2.0)'
+        required: true
+      rebuild:
+        description: 'Kurulum dosyasını yeniden derle (kapalıysa mevcut sürüm dosyaları indirilip taranır)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      REBUILD: ${{ github.event_name == 'release' || inputs.rebuild }}
+      GH_TOKEN: ${{ github.token }}
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Derleme için hazırlık
+        if: env.REBUILD == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
       - uses: actions/setup-python@v5
+        if: env.REBUILD == 'true'
         with: { python-version: '3.12' }
-      - run: npm ci
-      - run: pip install pillow
-      - run: python scripts/gen_fixtures.py 60 99
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run dist
+
+      - name: Test et ve kurulum dosyasını derle
+        if: env.REBUILD == 'true'
+        shell: pwsh
+        run: |
+          npm ci
+          pip install pillow
+          python scripts/gen_fixtures.py 60 99
+          npm run typecheck
+          npm test
+          npm run dist
         env:
           # İmza sertifikası tanımlıysa kurulum dosyası imzalanır; yoksa imzasız derlenir.
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Mevcut sürüm dosyalarını indir
+        if: env.REBUILD != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir release --clobber
+
       - name: Windows Defender taraması
+        if: env.REBUILD == 'true'
         shell: pwsh
         run: |
           $exe = Get-ChildItem release -Filter *.exe | Select-Object -First 1
           Update-MpSignature -ErrorAction SilentlyContinue
-          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe.FullName -DisableRemediation | Tee-Object scan-defender.txt
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe.FullName -DisableRemediation
           if ($LASTEXITCODE -ne 0) { throw "Defender bir tehdit buldu" }
-      - name: SHA-256
+
+      - name: SHA256SUMS.txt
         shell: pwsh
         run: |
-          Get-ChildItem release -Filter *.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-ChildItem release -Filter *.exe | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: |
-            release/*.exe
-            SHA256SUMS.txt
-            scan-defender.txt
 
-  clamav:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: windows, path: out }
-      - name: ClamAV taraması
+      - name: Dosyaları sürüme yükle
+        shell: pwsh
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq clamav
-          sudo systemctl stop clamav-freshclam || true
-          sudo freshclam
-          clamscan -r --infected --max-filesize=1000M --max-scansize=2000M --max-files=100000 --alert-exceeds-max=yes out | tee out/scan-clamav.txt
-      - uses: actions/upload-artifact@v4
-        with: { name: clamav, path: out/scan-clamav.txt }
+          $files = @(Get-ChildItem release -Filter *.exe | ForEach-Object FullName) + 'SHA256SUMS.txt'
+          gh release upload $env:TAG @files --repo $env:GITHUB_REPOSITORY --clobber
 
-  publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, clamav]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
-      - uses: softprops/action-gh-release@v2
+      - name: VirusTotal taraması
+        if: env.VT_API_KEY != ''
+        uses: crazy-max/ghaction-virustotal@v4
         with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          github_token: ${{ github.token }}
+          update_release_body: true
+          request_rate: 4
           files: |
-            out/release/*.exe
-            out/SHA256SUMS.txt
-            out/scan-defender.txt
-            out/scan-clamav.txt
-          body: |
-            Kurulum: `WiramusFrame-Setup-*.exe` dosyasını indir ve çalıştır.
-            Virüs taraması: Windows Defender ve ClamAV raporları bu sürüme eklidir.
-            Doğrulama: `SHA256SUMS.txt` içindeki değeri `certutil -hashfile <dosya> SHA256` çıktısıyla karşılaştır.
+            release/*.exe

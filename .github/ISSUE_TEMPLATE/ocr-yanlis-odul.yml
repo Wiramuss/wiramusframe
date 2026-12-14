@@ -1,0 +1,30 @@
+name: Yanlış okunan ödül (OCR) / Wrong reward (OCR)
+description: Relic ödül ekranı yanlış veya hiç okunmadı
+labels: [ocr]
+body:
+  - type: markdown
+    attributes: { value: "Ekran görüntüsünde başka oyuncuların adlarını karart. / Blur other players' names." }
+  - type: input
+    id: expected
+    attributes: { label: "Doğru ödül adları", placeholder: "Cedo Prime Kalıp, Lex Prime Kalıp" }
+    validations: { required: true }
+  - type: input
+    id: got
+    attributes: { label: "Uygulamanın gösterdiği", placeholder: "Cedo Prime Kalıp, (okunamadı)" }
+  - type: textarea
+    id: shot
+    attributes:
+      label: Ödül ekranının ekran görüntüsü
+      description: Görseli buraya sürükle-bırak. Ham (overlay'siz) görüntü en iyisidir.
+    validations: { required: true }
+  - type: dropdown
+    id: lang
+    attributes: { label: "Oyun dili", options: [Türkçe, English, Diğer / Other] }
+    validations: { required: true }
+  - type: input
+    id: res
+    attributes: { label: "Çözünürlük ve arayüz ölçeği", placeholder: "1920x1080, %100" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: "WiramusFrame sürümü" }
